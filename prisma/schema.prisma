@@ -1,0 +1,265 @@
+// ─────────────────────────────────────────────────────────────
+// prisma/schema.prisma
+// TheShop POS — PostgreSQL schema (v4)
+// Mirrors the client SQLite schema (schema.ts SCHEMA_VERSION=3)
+// plus the auth/multi-tenant tables from the original server.
+// ─────────────────────────────────────────────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ══════════════════════════════════════════════════════════════
+//  AUTH / MULTI-TENANT
+// ══════════════════════════════════════════════════════════════
+
+model Owner {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt      @map("updated_at")
+
+  shops     Shop[]
+  managers  Manager[]
+  staff     Staff[]
+
+  @@map("owners")
+}
+
+model Shop {
+  id        String   @id @default(uuid())
+  name      String
+  address   String   @default("")
+  gst       String   @default("")
+  taxRate   Float    @default(18) @map("tax_rate")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt      @map("updated_at")
+
+  owner     Owner    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerId   String   @map("owner_id")
+
+  managerShops  ManagerShop[]
+  staff         Staff[]
+  inventory     Inventory[]
+  customers     Customer[]
+  bills         Bill[]
+  notifications Notification[]
+  barcodeCache  BarcodeCache[]
+  syncLogs      SyncLog[]
+
+  @@map("shops")
+}
+
+model Manager {
+  id          String   @id @default(uuid())
+  name        String
+  email       String   @unique
+  password    String
+  permissions String[] @default([])
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt      @map("updated_at")
+
+  owner       Owner    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerId     String   @map("owner_id")
+
+  managerShops ManagerShop[]
+
+  @@map("managers")
+}
+
+model ManagerShop {
+  manager   Manager @relation(fields: [managerId], references: [id], onDelete: Cascade)
+  managerId String  @map("manager_id")
+  shop      Shop    @relation(fields: [shopId],    references: [id], onDelete: Cascade)
+  shopId    String  @map("shop_id")
+
+  @@id([managerId, shopId])
+  @@map("manager_shops")
+}
+
+model Staff {
+  id          String   @id @default(uuid())
+  name        String
+  email       String   @unique
+  password    String
+  permissions String[] @default([])
+  active      Boolean  @default(true)
+  createdBy   String   @map("created_by")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt      @map("updated_at")
+
+  owner       Owner    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  ownerId     String   @map("owner_id")
+  shop        Shop     @relation(fields: [shopId],  references: [id], onDelete: Cascade)
+  shopId      String   @map("shop_id")
+
+  @@map("staff")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  userId    String   @map("user_id")
+  userRole  String   @map("user_role")
+  tokenHash String   @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+// ══════════════════════════════════════════════════════════════
+//  POS DATA
+// ══════════════════════════════════════════════════════════════
+
+model Inventory {
+  id          Int      @id @default(autoincrement())
+  name        String
+  category    String   @default("")
+  brand       String   @default("")
+  price       Float    @default(0)
+  stock       Int      @default(0)
+  image       String   @default("")
+  sku         String   @default("")
+  barcode     String?
+  status      String   @default("in-stock")
+  lastUpdated DateTime @map("last_updated")
+  syncedAt    DateTime? @map("synced_at")
+
+  shop        Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  shopId      String   @map("shop_id")
+
+  billItems   BillItem[]
+
+  @@unique([shopId, sku], name: "unique_shop_sku")
+  @@index([shopId])
+  @@index([shopId, lastUpdated])
+  @@map("inventory")
+}
+
+model Customer {
+  id         Int      @id @default(autoincrement())
+  name       String
+  phone      String   @default("")
+  email      String   @default("")
+  address    String   @default("")
+  gstNumber  String   @default("") @map("gst_number")
+  qrToken    String?  @map("qr_token")
+  loyaltyPts Int      @default(0) @map("loyalty_pts")
+  createdAt  DateTime @map("created_at")
+  updatedAt  DateTime @map("updated_at")
+  syncedAt   DateTime? @map("synced_at")
+
+  shop       Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  shopId     String   @map("shop_id")
+
+  bills      Bill[]
+
+  @@unique([shopId, phone], name: "unique_shop_phone")
+  @@index([shopId])
+  @@map("customers")
+}
+
+model Bill {
+  id            Int      @id @default(autoincrement())
+  billNumber    String   @map("bill_number")
+  customerName  String   @default("") @map("customer_name")
+  customerPhone String   @default("") @map("customer_phone")
+  subtotal      Float    @default(0)
+  discount      Float    @default(0)
+  taxRate       Float    @default(18) @map("tax_rate")
+  taxAmount     Float    @default(0)  @map("tax_amount")
+  total         Float    @default(0)
+  paymentMode   String   @default("cash") @map("payment_mode")
+  status        String   @default("paid")
+  notes         String   @default("")
+  createdAt     DateTime @map("created_at")
+  syncedAt      DateTime? @map("synced_at")
+
+  shop          Shop     @relation(fields: [shopId],     references: [id], onDelete: Cascade)
+  shopId        String   @map("shop_id")
+  customer      Customer? @relation(fields: [customerId], references: [id])
+  customerId    Int?     @map("customer_id")
+
+  items         BillItem[]
+  notifications Notification[]
+
+  @@unique([shopId, billNumber], name: "unique_shop_bill")
+  @@index([shopId])
+  @@index([shopId, createdAt])
+  @@map("bills")
+}
+
+model BillItem {
+  id          Int      @id @default(autoincrement())
+  name        String
+  sku         String   @default("")
+  quantity    Int      @default(1)
+  unitPrice   Float    @default(0) @map("unit_price")
+  totalPrice  Float    @default(0) @map("total_price")
+
+  bill        Bill      @relation(fields: [billId],      references: [id], onDelete: Cascade)
+  billId      Int       @map("bill_id")
+  inventory   Inventory? @relation(fields: [inventoryId], references: [id])
+  inventoryId Int?      @map("inventory_id")
+
+  @@index([billId])
+  @@map("bill_items")
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  type      String   @default("client")
+  title     String
+  body      String
+  isRead    Boolean  @default(false) @map("is_read")
+  priority  String   @default("normal")
+  createdAt DateTime @map("created_at")
+
+  shop      Shop  @relation(fields: [shopId],  references: [id], onDelete: Cascade)
+  shopId    String @map("shop_id")
+  bill      Bill?  @relation(fields: [billId], references: [id])
+  billId    Int?   @map("bill_id")
+
+  @@index([shopId, isRead])
+  @@map("notifications")
+}
+
+model BarcodeCache {
+  barcode   String
+  name      String  @default("")
+  brand     String  @default("")
+  category  String  @default("")
+  image     String  @default("")
+  cachedAt  DateTime @map("cached_at")
+
+  shop      Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  shopId    String @map("shop_id")
+
+  @@id([shopId, barcode])
+  @@map("barcode_cache")
+}
+
+model SyncLog {
+  id        Int      @id @default(autoincrement())
+  deviceId  String?  @map("device_id")
+  tableName String   @map("table_name")
+  recordId  String   @map("record_id")
+  operation String
+  payload   Json
+  syncedAt  DateTime @default(now()) @map("synced_at")
+
+  shop      Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  shopId    String @map("shop_id")
+
+  @@index([shopId, syncedAt])
+  @@map("sync_log")
+}
