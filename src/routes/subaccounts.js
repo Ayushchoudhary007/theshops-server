@@ -6,7 +6,8 @@ const prisma  = require("../db");
 const { authenticate, requireOwner, hasPermission } = require("../middleware");
 const { managerAuthResponse, staffAuthResponse }     = require("../token");
 const { validatePermissions, MANAGER_DEFAULT_PERMISSIONS, STAFF_DEFAULT_PERMISSIONS } = require("../permissions");
-require("dotenv").config();
+// Load .env only in local dev — Railway injects vars directly
+if (process.env.NODE_ENV !== "production") require("dotenv").config();
 
 const BCRYPT_ROUNDS = parseInt(process.env.BCRYPT_ROUNDS ?? "10", 10);
 router.use(authenticate);

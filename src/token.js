@@ -2,7 +2,8 @@
 
 const jwt    = require("jsonwebtoken");
 const prisma = require("./db");
-require("dotenv").config();
+// Load .env only in local dev — Railway injects vars directly
+if (process.env.NODE_ENV !== "production") require("dotenv").config();
 
 const JWT_SECRET = process.env.JWT_SECRET ?? "dev_secret_change_me";
 const JWT_EXPIRY = process.env.JWT_EXPIRY  ?? "30d";

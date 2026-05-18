@@ -1,6 +1,12 @@
 // src/index.js — TheShop server v4 (PostgreSQL + Prisma)
 
-require("dotenv").config();
+// Load .env only in local dev — Railway injects vars directly
+if (process.env.NODE_ENV !== "production") require("dotenv").config();
+
+// ── Env check runs first — exits with clear error if misconfigured ──
+const { checkEnv } = require("./check-env");
+checkEnv();
+
 const express = require("express");
 const cors    = require("cors");
 
@@ -53,8 +59,8 @@ app.use((err, _req, res, _next) => {
 
 // ── Start ─────────────────────────────────────────────────────
 app.listen(PORT, () => {
-  console.log(`\n🏪 TheShop server v4 · http://localhost:${PORT}`);
-  console.log(`   DB    : PostgreSQL via Prisma`);
+  console.log(`\n🏪 TheShop server v4 · http://0.0.0.0:${PORT}`);
+  console.log(`   DB    : ${process.env.DATABASE_URL?.replace(/:\/\/.*@/, "://<credentials>@")}`);
   console.log(`   CORS  : ${rawOrigin}`);
   console.log(`   Env   : ${process.env.NODE_ENV ?? "development"}\n`);
 });

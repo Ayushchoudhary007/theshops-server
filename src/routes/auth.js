@@ -9,7 +9,8 @@ const bcrypt = require("bcryptjs");
 const prisma = require("../db");
 const { authenticate, loadUser } = require("../middleware");
 const { ownerAuthResponse, managerAuthResponse, staffAuthResponse } = require("../token");
-require("dotenv").config();
+// Load .env only in local dev — Railway injects vars directly
+if (process.env.NODE_ENV !== "production") require("dotenv").config();
 
 const BCRYPT_ROUNDS = parseInt(process.env.BCRYPT_ROUNDS ?? "10", 10);
 const VERSION = "4.0.0";

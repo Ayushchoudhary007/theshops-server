@@ -1,0 +1,15 @@
+# railway.toml
+# Railway reads this automatically — no manual settings UI needed.
+
+[build]
+builder = "NIXPACKS"
+buildCommand = "npm install && npx prisma generate"
+
+[deploy]
+startCommand = "npx prisma migrate deploy && node src/index.js"
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 3
+
+[[deploy.healthchecks]]
+type = "PATH"
+path = "/api/ping"
