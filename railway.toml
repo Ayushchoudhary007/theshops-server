@@ -1,5 +1,4 @@
-# railway.toml
-# Railway reads this automatically — no manual settings UI needed.
+# railway.toml — Railway reads this automatically
 
 [build]
 builder = "NIXPACKS"
