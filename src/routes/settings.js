@@ -39,6 +39,30 @@ function formatShop(shop, billCounter) {
 }
 
 router.get("/", async (req, res) => {
+  // Auto-resolve shopId if not provided
+  if (!req.query.shopId) {
+    if (req.auth?.role === "owner") {
+      const first = await prisma.shop.findFirst({
+        where: { ownerId: req.auth.sub },
+        orderBy: { createdAt: "asc" },
+        select: { id: true },
+      });
+      if (first) req.query.shopId = first.id;
+    } else if (req.auth?.role === "manager") {
+      const link = await prisma.managerShop.findFirst({
+        where: { managerId: req.auth.sub },
+        select: { shopId: true },
+      });
+      if (link) req.query.shopId = link.shopId;
+    } else if (req.auth?.role === "staff") {
+      const staff = await prisma.staff.findUnique({
+        where: { id: req.auth.sub },
+        select: { shopId: true },
+      });
+      if (staff) req.query.shopId = staff.shopId;
+    }
+  }
+
   const { shopId, error } = await resolveShopId(req);
   if (error) return res.status(400).json({ error });
 
