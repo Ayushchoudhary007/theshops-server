@@ -21,10 +21,25 @@ router.use(authenticate);
 
 async function resolveShopId(req) {
   const { role, sub, shopId: tokenShopId, shopIds } = req.auth;
-  const requested = req.query.shopId ?? req.body?.shopId;
+  let requested = req.query.shopId ?? req.body?.shopId;
+
+  // Auto-resolve shopId when not provided
+  if (!requested) {
+    if (role === "owner") {
+      const first = await prisma.shop.findFirst({
+        where: { ownerId: sub }, orderBy: { createdAt: "asc" }, select: { id: true },
+      });
+      if (first) requested = first.id;
+    } else if (role === "manager") {
+      const link = await prisma.managerShop.findFirst({
+        where: { managerId: sub }, select: { shopId: true },
+      });
+      if (link) requested = link.shopId;
+    }
+  }
 
   if (role === "owner") {
-    if (!requested) return { error: "shopId is required" };
+    if (!requested) return { error: "No shop found for this account" };
     const shop = await prisma.shop.findFirst({ where: { id: requested, ownerId: sub }, select: { id: true } });
     if (!shop) return { error: "Shop not found or access denied" };
     return { shopId: requested };
@@ -212,15 +227,28 @@ router.post("/inventory", async (req, res) => {
           WHERE EXCLUDED.last_updated > inventory.last_updated
         `;
       } else {
-        // No SKU — plain insert (items without SKU are unique by name per shop)
-        await prisma.inventory.create({
-          data: {
-            shopId, name: item.name ?? "", category: item.category ?? "",
-            brand: item.brand ?? "", price: item.price ?? 0, stock: item.stock ?? 0,
-            image: item.image ?? "", sku: "", barcode: item.barcode ?? null,
-            status: item.status ?? "in-stock", lastUpdated, syncedAt: ts,
-          },
-        });
+        // No SKU — upsert by (shopId, name) so re-sync doesn't duplicate
+        await prisma.$executeRaw`
+          INSERT INTO inventory
+            (shop_id, name, category, brand, price, stock, image, sku, barcode, status, last_updated, synced_at)
+          VALUES
+            (${shopId}, ${item.name ?? ""}, ${item.category ?? ""},
+             ${item.brand ?? ""}, ${item.price ?? 0}, ${item.stock ?? 0},
+             ${item.image ?? ""}, ${""},  ${item.barcode ?? null},
+             ${item.status ?? "in-stock"}, ${lastUpdated}, ${ts})
+          ON CONFLICT (shop_id, sku)
+          DO UPDATE SET
+            category     = EXCLUDED.category,
+            brand        = EXCLUDED.brand,
+            price        = EXCLUDED.price,
+            stock        = EXCLUDED.stock,
+            image        = EXCLUDED.image,
+            barcode      = EXCLUDED.barcode,
+            status       = EXCLUDED.status,
+            last_updated = EXCLUDED.last_updated,
+            synced_at    = EXCLUDED.synced_at
+          WHERE EXCLUDED.last_updated > inventory.last_updated
+        `;
       }
       synced++;
     } catch (e) {

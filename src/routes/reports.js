@@ -16,9 +16,25 @@ router.use(authenticate);
 // ── Shop resolver ─────────────────────────────────────────────
 async function resolveShopId(req) {
   const { role, sub, shopId: tokenShopId, shopIds } = req.auth;
-  const requested = req.query.shopId;
+  let requested = req.query.shopId;
+
+  // Auto-resolve shopId for any role when not provided
+  if (!requested) {
+    if (role === "owner") {
+      const first = await prisma.shop.findFirst({
+        where: { ownerId: sub }, orderBy: { createdAt: "asc" }, select: { id: true },
+      });
+      if (first) requested = first.id;
+    } else if (role === "manager") {
+      const link = await prisma.managerShop.findFirst({
+        where: { managerId: sub }, select: { shopId: true },
+      });
+      if (link) requested = link.shopId;
+    }
+  }
+
   if (role === "owner") {
-    if (!requested) return { error: "shopId is required" };
+    if (!requested) return { error: "No shop found for this account" };
     const shop = await prisma.shop.findFirst({ where: { id: requested, ownerId: sub }, select: { id: true } });
     if (!shop) return { error: "Shop not found or access denied" };
     return { shopId: requested };
